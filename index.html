@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Handbook</title>
+<meta name="description" content="Demo: turn a job description into an operating handbook for an AI agent, with labels that show what comes from the posting and what needs a person to review.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <h1>Agent Handbook</h1>
+    <p class="desc">Turn a job description into clear rules for an AI agent.</p>
+    <div class="upload" id="drop">
+      <button type="button" class="btn btn-primary" id="browseBtn">Upload job description</button>
+      <input type="file" id="fileInput" accept=".txt,.md,.markdown,.pdf,.docx" class="sr-only" tabindex="-1">
+    </div>
+    <p class="notice" id="ownNotice" role="status" hidden></p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sample job postings" id="samples">
+    <button role="tab" class="sample" data-id="01-customer-support" aria-selected="true">Customer support</button>
+    <button role="tab" class="sample" data-id="02-sales-outreach" aria-selected="false">Sales</button>
+    <button role="tab" class="sample" data-id="03-bookkeeping" aria-selected="false">Bookkeeping</button>
+  </nav>
+
+  <article class="handbook" aria-labelledby="roleLine">
+    <div class="role-row">
+      <h2 class="role" id="roleLine"></h2>
+      <div class="bell-wrap" id="bellWrap">
+        <button type="button" class="bell" id="bellBtn" aria-haspopup="true" aria-expanded="false" aria-controls="bellPanel" aria-label="Items to review">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M18 8.5a6 6 0 0 0-12 0c0 6-2.5 7.5-2.5 7.5h17S18 14.5 18 8.5z"/>
+            <path d="M13.8 19.5a2 2 0 0 1-3.6 0"/>
+          </svg>
+          <span class="bell-badge" id="bellBadge" hidden></span>
+        </button>
+        <div class="bell-panel" id="bellPanel" role="dialog" aria-labelledby="bellPanelTitle" hidden>
+          <p class="bell-panel-title" id="bellPanelTitle">To review</p>
+          <ul class="bell-list" id="bellList"></ul>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="sections" id="sections">
+      <details class="section" id="sec-tools">
+        <summary><span class="sec-name">Allowed tools</span><span class="sec-count" id="n-tools"></span></summary>
+        <ul class="rules" id="l-tools"></ul>
+      </details>
+      <details class="section" id="sec-guard">
+        <summary><span class="sec-name">Hard guardrails</span><span class="sec-count" id="n-guard"></span></summary>
+        <ul class="rules" id="l-guard"></ul>
+      </details>
+      <details class="section" id="sec-esc">
+        <summary><span class="sec-name">Escalation</span><span class="sec-count" id="n-esc"></span></summary>
+        <ul class="rules" id="l-esc"></ul>
+      </details>
+      <details class="section" id="sec-audit">
+        <summary><span class="sec-name">Audit trail</span><span class="sec-count" id="n-audit"></span></summary>
+        <ul class="rules" id="l-audit"></ul>
+      </details>
+      <details class="section" id="sec-never">
+        <summary><span class="sec-name">Never do</span><span class="sec-count" id="n-never"></span></summary>
+        <ul class="rules" id="l-never"></ul>
+      </details>
+      <details class="section" id="sec-tone">
+        <summary><span class="sec-name">Tone and language</span><span class="sec-count" id="n-tone"></span></summary>
+        <ul class="rules" id="l-tone"></ul>
+      </details>
+    </div>
+
+    <details class="more" id="moreBox">
+      <summary>More details</summary>
+      <div class="more-body">
+        <details class="sub posting" id="postingBox">
+          <summary><span class="sum-closed">Show posting</span><span class="sum-open">Hide posting</span> <span class="file-label" id="postingFile"></span></summary>
+          <div class="posting-text" id="postingText"></div>
+        </details>
+
+        <details class="sub" id="dutiesBox">
+          <summary><span>Duties</span> <span class="count" id="dutiesCount"></span></summary>
+          <ul class="rules" id="l-duties"></ul>
+        </details>
+
+        <details class="sub" id="removedSection" hidden>
+          <summary><span>Removed rules</span> <span class="count" id="removedCount"></span></summary>
+          <ul class="rules plain" id="removedList"></ul>
+        </details>
+
+        <details class="sub clarify" id="clarify">
+          <summary><span id="clTitle">Open questions</span> <span class="count" id="qCount"></span></summary>
+          <div class="answer-toggle" id="answerToggle" hidden>
+            <div class="seg" role="group" aria-label="Handbook version">
+              <button type="button" data-view="base" class="active" aria-pressed="true">Before the answer</button>
+              <button type="button" data-view="clarified" aria-pressed="false">After the answer</button>
+            </div>
+          </div>
+          <div id="questions"></div>
+        </details>
+      </div>
+    </details>
+  </article>
+
+  <section class="export" id="exportPanel" aria-label="Export">
+    <div class="export-bar">
+      <div class="seg formats" role="group" aria-label="Export format" id="formatSeg">
+        <button type="button" data-v="claude" class="active" aria-pressed="true">Claude</button>
+        <button type="button" data-v="openai" aria-pressed="false">OpenAI</button>
+        <button type="button" data-v="grok" aria-pressed="false">Grok</button>
+      </div>
+      <div class="export-actions">
+        <button type="button" class="btn" id="copyBtn">Copy</button>
+        <a class="btn btn-primary" id="dlBtn" href="#" download>Download</a>
+        <span class="copy-status" id="copyStatus" role="status"></span>
+      </div>
+    </div>
+    <p class="export-file" id="exportFile"></p>
+    <details class="preview-box" id="previewBox">
+      <summary><span class="sum-closed">Preview file</span><span class="sum-open">Hide preview</span></summary>
+      <pre class="preview" id="preview" tabindex="0" aria-label="Export file preview"></pre>
+    </details>
+  </section>
+
+  <footer class="foot">
+    <p class="demo-notice">Demo with pre-generated handbooks. Review anything marked suggested or highlighted.</p>
+  </footer>
+</main>
+
+<noscript><p class="page">This demo needs JavaScript to switch between samples and export formats.</p></noscript>
+<script src="assets/app.js"></script>
+</body>
+</html>
