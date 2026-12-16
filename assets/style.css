@@ -169,3 +169,24 @@ ul.plain .why-body { margin-top: 2px; }
   .bell-panel { width: 300px; }
   .export-bar { gap: 12px; }
 }
+
+/* editing */
+.txt-btn { cursor: pointer; font: 500 13.5px/1 var(--sans); color: var(--muted); background: none; border: 0; padding: 5px 6px; border-radius: 4px; }
+.txt-btn:hover { color: var(--text); background: var(--hover-bg); }
+.why-body .rule-actions { margin-top: 6px; margin-left: -6px; display: flex; gap: 4px; }
+.why-body p + .rule-actions { margin-top: 6px; }
+.edit-form { margin-top: 6px; }
+.edit-ta { display: block; width: 100%; resize: none; overflow: hidden; font: 15px/1.5 var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r); padding: 8px 10px; }
+.edit-ta:focus { outline: none; border-color: var(--text); }
+.form-actions { display: flex; gap: 8px; margin-top: 8px; }
+.btn-sm { font-size: 13.5px; padding: 8px 14px; }
+.form-hint { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.add-wrap { padding: 2px 0 10px 16px; }
+.sub .add-wrap { padding-left: 14px; }
+.add-wrap > .act-add { margin-left: -6px; }
+.add-form { margin: 4px 0 0 0; }
+.d-edited { background: #4a5d78; }
+.d-added { background: #ffffff; box-shadow: inset 0 0 0 1.5px #6b6b6b; }
+.more-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.more-line .more { flex: 1; min-width: 0; }
+.reset-btn { margin-top: 22px; margin-right: -6px; }

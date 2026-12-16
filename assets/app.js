@@ -102,7 +102,8 @@
     badge.textContent = n;
     bellBtn.classList.toggle("has-items", n > 0);
     bellBtn.setAttribute("aria-label", n === 0 ? "Items to review: none" : n === 1 ? "Items to review: 1" : "Items to review: " + n);
-    $("bellPanelTitle").textContent = n === 0 ? "Nothing to review" : n === 1 ? "1 item to review" : n + " items to review";
+    const hadNeeds = current ? allItems(current.h).some((it) => it.basis === "needs_human") : false;
+    $("bellPanelTitle").textContent = n === 0 ? (hadNeeds ? "All decisions resolved" : "Nothing to review") : n === 1 ? "1 item to review" : n + " items to review";
     $("bellList").innerHTML = needsItems.map((x) => '<li><button type="button" class="bell-item" data-target="' + x.id + '" title="' + esc(x.text) + '">' + esc(x.text) + "</button></li>").join("");
     $("bellList").hidden = n === 0;
     closeBell(false);
@@ -151,6 +152,8 @@
     if (!el) return;
     let p = el.parentElement;
     while (p) { if (p.tagName === "DETAILS") p.open = true; p = p.parentElement; }
+    const rb = el.querySelector("button.rule-row");
+    if (rb) { rb.setAttribute("aria-expanded", "true"); $(rb.getAttribute("aria-controls")).hidden = false; }
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     el.classList.remove("flash");
     void el.offsetWidth;
@@ -175,20 +178,8 @@
     $("roleLine").innerHTML = h.role ? esc(h.role.text) : "";
     needsItems = [];
 
-    $("l-duties").innerHTML = items(h.duties);
-    $("dutiesCount").textContent = (h.duties || []).length;
-    $("l-tools").innerHTML = items(h.allowed_tools);
-    $("n-tools").textContent = (h.allowed_tools || []).length;
-    $("l-guard").innerHTML = items(h.hard_guardrails);
-    $("n-guard").textContent = (h.hard_guardrails || []).length;
-    $("l-esc").innerHTML = items(h.escalation_rules);
-    $("n-esc").textContent = (h.escalation_rules || []).length;
-    $("l-audit").innerHTML = items(h.audit_trail);
-    $("n-audit").textContent = (h.audit_trail || []).length;
-    $("l-never").innerHTML = items(h.never_do);
-    $("n-never").textContent = (h.never_do || []).length;
-    $("l-tone").innerHTML = (h.tone ? item(h.tone, "Tone") : "") + (h.language ? item(h.language, "Language") : "");
-    $("n-tone").textContent = (h.tone ? 1 : 0) + (h.language ? 1 : 0);
+    current = { dir: dir, h: h };
+    renderRules();
 
     const removed = (h.checks && h.checks.removed) || [];
     $("removedSection").hidden = removed.length === 0;
@@ -197,7 +188,6 @@
       '</span><span class="field">' + esc(SECTIONS[r.section] || r.section) + "</span></div>" +
       '<div class="why-body"><p>' + esc(r.reason) + "</p></div></li>").join("");
 
-    renderBell();
     renderQuestions(base, clarified);
     await renderExport(dir);
   }
@@ -229,7 +219,8 @@
 
   async function renderExport(dir) {
     const file = FORMATS[state.format];
-    state.content = await loadText(dir, file);
+    const original = await loadText(dir, file);
+    state.content = current && current.dir === dir ? buildExport(original, loadEdits(dir)) : original;
     $("preview").textContent = state.content;
     $("exportFile").textContent = file;
     document.querySelectorAll("#formatSeg button").forEach((b) => {
@@ -238,7 +229,9 @@
       b.setAttribute("aria-pressed", String(on));
     });
     const a = $("dlBtn");
-    a.href = "data/" + dir + "/" + file;
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = URL.createObjectURL(new Blob([state.content], { type: "text/markdown;charset=utf-8" }));
+    a.href = blobUrl;
     a.setAttribute("download", file);
     $("copyStatus").textContent = "";
   }
@@ -303,6 +296,349 @@
     n.hidden = false;
     n.textContent = "Could not load the sample data. " + err.message;
   }
+
+
+  // ---------- in-browser editing ----------
+  const STORE_PREFIX = "agent-handbook-edits:";
+  const SEC_LIST = { duties: "l-duties", allowed_tools: "l-tools", hard_guardrails: "l-guard", escalation_rules: "l-esc", audit_trail: "l-audit", never_do: "l-never", tone: "l-tone" };
+  const SEC_COUNT = { duties: "dutiesCount", allowed_tools: "n-tools", hard_guardrails: "n-guard", escalation_rules: "n-esc", audit_trail: "n-audit", never_do: "n-never", tone: "n-tone" };
+  const MD_HEADING = { Duties: "duties", "Allowed tools": "allowed_tools", "Hard guardrails": "hard_guardrails", "Escalation rules": "escalation_rules", "Audit trail": "audit_trail", "Never do": "never_do", Tone: "tone", Language: "language" };
+  const LIST_SECTIONS = ["duties", "allowed_tools", "hard_guardrails", "escalation_rules", "audit_trail", "never_do"];
+  const memStore = {};
+  let current = null; // { dir, h }
+  let blobUrl = null;
+
+  function loadEdits(dir) {
+    try {
+      const raw = localStorage.getItem(STORE_PREFIX + dir);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { /* fall back to memory */ }
+    return memStore[dir] || { items: {}, added: {} };
+  }
+  function isEmptyEdits(e) {
+    if (!e) return true;
+    if (Object.keys(e.items || {}).length) return false;
+    return !Object.values(e.added || {}).some((a) => a && a.length);
+  }
+  function saveEdits(dir, e) {
+    memStore[dir] = e;
+    try {
+      if (isEmptyEdits(e)) localStorage.removeItem(STORE_PREFIX + dir);
+      else localStorage.setItem(STORE_PREFIX + dir, JSON.stringify(e));
+    } catch (err) { /* storage unavailable: keep in memory */ }
+  }
+  const edits = () => loadEdits(current.dir);
+
+  function baseEntries(h) {
+    const out = {};
+    for (const s of LIST_SECTIONS) out[s] = (h[s] || []).map((it, i) => ({ key: s + ":" + i, sec: s, orig: it }));
+    out.tone = h.tone ? [{ key: "tone", sec: "tone", field: "Tone", orig: h.tone }] : [];
+    out.language = h.language ? [{ key: "language", sec: "language", field: "Language", orig: h.language }] : [];
+    return out;
+  }
+
+  function effective(entry, ed) {
+    const o = (ed.items || {})[entry.key] || {};
+    const it = entry.orig;
+    const resolved = it.basis === "needs_human" && !!o.resolved;
+    return {
+      key: entry.key, sec: entry.sec, field: entry.field, orig: it, added: false,
+      removed: !!o.removed, edited: typeof o.text === "string", resolved: resolved,
+      text: typeof o.text === "string" ? o.text : displayText(it),
+      basis: resolved ? "edited" : it.basis,
+      needs: it.basis === "needs_human" && !resolved,
+    };
+  }
+  function addedRules(sec, ed) {
+    return ((ed.added || {})[sec] || []).map((a) => ({ key: "added:" + sec + ":" + a.id, sec: sec, orig: null, added: true, text: a.text, basis: "added", needs: false }));
+  }
+  function sectionRules(sec, ed) {
+    const b = baseEntries(current.h);
+    if (sec === "tone") {
+      return b.tone.map((e) => effective(e, ed)).filter((r) => !r.removed)
+        .concat(b.language.map((e) => effective(e, ed)).filter((r) => !r.removed))
+        .concat(addedRules("tone", ed));
+    }
+    return b[sec].map((e) => effective(e, ed)).filter((r) => !r.removed).concat(addedRules(sec, ed));
+  }
+
+  function dot2(basis) {
+    if (basis === "edited") return '<span class="dot d-edited" title="Edited by you" role="img" aria-label="Edited by you"></span>';
+    if (basis === "added") return '<span class="dot d-added" title="Added by you" role="img" aria-label="Added by you"></span>';
+    return dot(basis);
+  }
+
+  function ruleHtml(r) {
+    const details = [];
+    if (!r.added && !r.edited && !r.resolved) {
+      const it = r.orig;
+      if (it.basis === "posting" && it.quote) details.push("<p>Posting: \u201c" + esc(it.quote.replace(/^#+\s*/, "")) + "\u201d</p>");
+      const pn = plainNote(it.note);
+      if (pn) details.push("<p>" + esc(pn) + "</p>");
+    } else if (r.resolved) details.push("<p>Decision saved by you</p>");
+    else if (r.edited) details.push("<p>Edited by you</p>");
+    else if (r.added) details.push("<p>Added by you</p>");
+    const id = "det" + (++seq);
+    const needs = r.needs;
+    const nid = needs ? "needsItem" + needsItems.length : "";
+    if (needs) needsItems.push({ id: nid, text: r.text });
+    const tip = needs ? ' title="Needs your decision"' : "";
+    const text = (r.field ? '<span class="field">' + esc(r.field) + ": </span>" : "") + esc(r.text);
+    const inner = '<span class="rule-text">' + text + "</span>" + dot2(r.basis);
+    const actions = '<div class="rule-actions"><button type="button" class="txt-btn act-edit">Edit</button><button type="button" class="txt-btn act-remove">Remove</button></div>' +
+      '<div class="edit-form" hidden><label class="sr-only" for="' + id + 'ta">Rule text</label><textarea id="' + id + 'ta" class="edit-ta" rows="2"></textarea>' +
+      '<div class="form-actions"><button type="button" class="btn btn-sm btn-primary act-save">Save</button><button type="button" class="btn btn-sm act-cancel">Cancel</button></div>' +
+      (needs ? '<p class="form-hint">Saving marks this decision as resolved.</p>' : "") + "</div>";
+    return '<li class="item' + (needs ? " needs" : "") + '" data-key="' + esc(r.key) + '"' + (needs ? ' id="' + nid + '"' : "") + ">" +
+      '<button type="button" class="rule-row" aria-expanded="false" aria-controls="' + id + '"' + tip + ">" + inner + "</button>" +
+      '<div class="why-body" id="' + id + '" hidden>' + details.join("") + actions + "</div></li>";
+  }
+
+  function addHtml(sec) {
+    return '<div class="add-wrap" data-sec="' + sec + '"><button type="button" class="txt-btn act-add">Add rule</button>' +
+      '<div class="edit-form add-form" hidden><label class="sr-only">New rule text</label><textarea class="edit-ta" rows="2" placeholder="Write the new rule"></textarea>' +
+      '<div class="form-actions"><button type="button" class="btn btn-sm btn-primary act-add-save">Add</button><button type="button" class="btn btn-sm act-add-cancel">Cancel</button></div></div></div>';
+  }
+
+  function renderRules() {
+    const ed = edits();
+    needsItems = [];
+    seq = 0;
+    for (const sec of ["duties", "allowed_tools", "hard_guardrails", "escalation_rules", "audit_trail", "never_do", "tone"]) {
+      const rules = sectionRules(sec, ed);
+      const ul = $(SEC_LIST[sec]);
+      ul.innerHTML = rules.length ? rules.map(ruleHtml).join("") : '<li class="empty">No rules in this section.</li>';
+      $(SEC_COUNT[sec]).textContent = rules.length;
+      const host = ul.parentElement;
+      const aw = host.querySelector(":scope > .add-wrap");
+      if (aw) aw.remove();
+      host.insertAdjacentHTML("beforeend", addHtml(sec));
+    }
+    renderBell();
+    $("resetBtn").hidden = isEmptyEdits(ed);
+  }
+
+  // ---------- dynamic export ----------
+  function mdLineFor(r, line) {
+    if (!r.edited && !r.resolved) return line;
+    const origText = r.orig.text;
+    const idx = line.indexOf(origText);
+    let suffix = idx >= 0 ? line.slice(idx + origText.length) : "";
+    if (r.resolved) {
+      suffix = suffix.replace(/^\s*\[NEEDS HUMAN\]/, "").replace(/\s*Note:.*$/, "");
+    } else {
+      suffix = suffix.replace(/\s*\(posting: ".*"\)\s*$/, "").replace(/\s*Note:.*$/, "");
+    }
+    suffix = suffix.trimEnd();
+    return "- " + r.text + suffix + " [edited by you]";
+  }
+
+  function buildExport(original, ed) {
+    if (isEmptyEdits(ed)) return original;
+    const lines = original.split("\n");
+    const base = baseEntries(current.h);
+    const queues = {};
+    for (const k in base) queues[k] = base[k].slice();
+    const out = [];
+    let sec = null;
+    const flushAdded = () => {
+      if (!sec) return;
+      const addSec = sec === "language" || sec === "tone" ? "tone" : sec;
+      if (sec === "tone") { sec = null; return; } // added tone rules go after Language
+      for (const a of ((ed.added || {})[addSec] || [])) out.push("- " + a.text + " [added by you]");
+      sec = null;
+    };
+    for (const line of lines) {
+      const m = line.match(/^## (.+)$/);
+      if (m) {
+        flushAdded();
+        sec = MD_HEADING[m[1]] || null;
+        out.push(line);
+        continue;
+      }
+      if (sec && line.startsWith("- ")) {
+        const q = queues[sec];
+        const entry = q && q.length ? q.shift() : null;
+        if (!entry) { out.push(line); continue; }
+        const r = effective(entry, ed);
+        if (!r.removed) out.push(mdLineFor(r, line));
+        continue;
+      }
+      if (sec && line.trim() === "") flushAdded();
+      out.push(line);
+    }
+    flushAdded();
+    return out.join("\n");
+  }
+
+  // ---------- edit interactions ----------
+  function findRule(key) {
+    const ed = edits();
+    for (const sec of ["duties", "allowed_tools", "hard_guardrails", "escalation_rules", "audit_trail", "never_do", "tone"]) {
+      const r = sectionRules(sec, ed).find((x) => x.key === key);
+      if (r) return r;
+    }
+    return null;
+  }
+  function keyOf(el) { return el.closest("li.item").dataset.key; }
+
+  function rerenderKeeping(openKeys, focusKey) {
+    const openSecs = [...document.querySelectorAll("details")].filter((d) => d.open).map((d) => d.id);
+    renderRules();
+    renderExport(current.dir).catch(showError);
+    openSecs.forEach((id) => { const d = $(id); if (d) d.open = true; });
+    (openKeys || []).forEach((k) => {
+      const li = document.querySelector('li.item[data-key="' + CSS.escape(k) + '"]');
+      if (!li) return;
+      const row = li.querySelector("button.rule-row");
+      row.setAttribute("aria-expanded", "true");
+      $(row.getAttribute("aria-controls")).hidden = false;
+    });
+    if (focusKey) {
+      const li = document.querySelector('li.item[data-key="' + CSS.escape(focusKey) + '"]');
+      if (li) li.querySelector("button.rule-row").focus({ preventScroll: true });
+    }
+  }
+  function openRuleKeys() {
+    return [...document.querySelectorAll("li.item button.rule-row[aria-expanded='true']")].map((b) => b.closest("li.item").dataset.key).filter(Boolean);
+  }
+
+  function startEdit(li) {
+    const body = li.querySelector(".why-body");
+    const form = body.querySelector(".edit-form");
+    const r = findRule(li.dataset.key);
+    body.querySelector(".rule-actions").hidden = true;
+    form.hidden = false;
+    const ta = form.querySelector("textarea");
+    ta.value = r.text;
+    autoSize(ta);
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  function autoSize(ta) {
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight + 2, 260) + "px";
+  }
+  const cleanText = (t) => t.replace(/\s+/g, " ").trim();
+
+  function saveEdit(li) {
+    const ta = li.querySelector(".edit-form textarea");
+    const text = cleanText(ta.value);
+    const key = li.dataset.key;
+    if (!text) { ta.focus(); return; }
+    const r = findRule(key);
+    const ed = edits();
+    ed.items = ed.items || {};
+    if (r.added) {
+      const id = key.split(":")[2];
+      const arr = ed.added[r.sec] || [];
+      const a = arr.find((x) => String(x.id) === id);
+      if (a) a.text = text;
+    } else {
+      const o = ed.items[key] || {};
+      const unchanged = text === displayText(r.orig);
+      if (unchanged && !r.needs && !r.resolved) delete o.text;
+      else o.text = text;
+      if (r.needs) o.resolved = true;
+      if (Object.keys(o).length) ed.items[key] = o; else delete ed.items[key];
+    }
+    saveEdits(current.dir, ed);
+    rerenderKeeping([key], key);
+  }
+
+  function removeRule(li) {
+    const key = li.dataset.key;
+    const r = findRule(key);
+    const ed = edits();
+    if (r.added) {
+      const id = key.split(":")[2];
+      ed.added[r.sec] = (ed.added[r.sec] || []).filter((x) => String(x.id) !== id);
+    } else {
+      ed.items = ed.items || {};
+      ed.items[key] = Object.assign({}, ed.items[key], { removed: true });
+    }
+    saveEdits(current.dir, ed);
+    const secEl = li.closest("details");
+    rerenderKeeping([]);
+    const sum = secEl && secEl.querySelector(":scope > summary");
+    if (sum) sum.focus({ preventScroll: true });
+  }
+
+  function addRule(wrap) {
+    const text = cleanText(wrap.querySelector("textarea").value);
+    if (!text) { wrap.querySelector("textarea").focus(); return; }
+    const sec = wrap.dataset.sec;
+    const ed = edits();
+    ed.added = ed.added || {};
+    ed.added[sec] = ed.added[sec] || [];
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    ed.added[sec].push({ id: id, text: text });
+    saveEdits(current.dir, ed);
+    const open = openRuleKeys();
+    rerenderKeeping(open);
+    const li = document.querySelector('li.item[data-key="' + CSS.escape("added:" + sec + ":" + id) + '"]');
+    if (li) li.querySelector("button.rule-row").focus({ preventScroll: true });
+  }
+
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.classList.contains("act-edit")) { startEdit(t.closest("li.item")); return; }
+    if (t.classList.contains("act-remove")) { removeRule(t.closest("li.item")); return; }
+    if (t.classList.contains("act-save")) { saveEdit(t.closest("li.item")); return; }
+    if (t.classList.contains("act-cancel")) {
+      const li = t.closest("li.item");
+      li.querySelector(".edit-form").hidden = true;
+      li.querySelector(".rule-actions").hidden = false;
+      li.querySelector(".act-edit").focus();
+      return;
+    }
+    if (t.classList.contains("act-add")) {
+      const wrap = t.closest(".add-wrap");
+      t.hidden = true;
+      const form = wrap.querySelector(".add-form");
+      form.hidden = false;
+      const ta = form.querySelector("textarea");
+      ta.value = "";
+      autoSize(ta);
+      ta.focus();
+      return;
+    }
+    if (t.classList.contains("act-add-save")) { addRule(t.closest(".add-wrap")); return; }
+    if (t.classList.contains("act-add-cancel")) {
+      const wrap = t.closest(".add-wrap");
+      wrap.querySelector(".add-form").hidden = true;
+      const b = wrap.querySelector(".act-add");
+      b.hidden = false;
+      b.focus();
+      return;
+    }
+    if (t.id === "resetBtn") {
+      saveEdits(current.dir, { items: {}, added: {} });
+      try { localStorage.removeItem(STORE_PREFIX + current.dir); } catch (err) {}
+      delete memStore[current.dir];
+      rerenderKeeping([]);
+      $("moreBox").querySelector("summary").focus({ preventScroll: true });
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target.classList && e.target.classList.contains("edit-ta")) autoSize(e.target);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const ta = e.target;
+    if (!ta.classList || !ta.classList.contains("edit-ta")) return;
+    const form = ta.closest(".edit-form");
+    if (e.key === "Escape") {
+      e.preventDefault();
+      const cancel = form.querySelector(".act-cancel, .act-add-cancel");
+      cancel.click();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      form.querySelector(".act-save, .act-add-save").click();
+    }
+  });
 
   const hash = location.hash.replace("#", "");
   if (SAMPLES[hash]) state.sample = hash;
