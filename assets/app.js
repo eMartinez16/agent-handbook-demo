@@ -240,7 +240,6 @@
     b.addEventListener("click", () => {
       state.sample = b.dataset.id;
       state.view = "base";
-      $("ownNotice").hidden = true;
       render().catch(showError);
       history.replaceState(null, "", "#" + state.sample);
     });
@@ -276,18 +275,59 @@
     }
   });
 
-  function ownFile(name) {
-    const n = $("ownNotice");
-    n.hidden = false;
-    n.textContent = (name ? '"' + name + '" was not processed. ' : "") +
-      "Live generation is not enabled in this demo.";
+  // interest capture panel (replaces the old upload notice)
+  const CAPTURE_EMAIL = "emartinez+handbook@mail.grokbot.com";
+  const CAPTURE_LIMIT = 1500;
+
+  function mailtoFor(name, text) {
+    const subject = "Agent Handbook request: " + name;
+    let body = "Hi,\n\nPlease send me a draft handbook for this job description.\n\nFile: " + name + "\n\n";
+    if (text == null) body += "I will attach the file to this email.";
+    else {
+      const t = text.replace(/\r\n?/g, "\n").trim();
+      body += t.length > CAPTURE_LIMIT ? t.slice(0, CAPTURE_LIMIT) + "\n[...]" : t;
+    }
+    return "mailto:" + CAPTURE_EMAIL + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
   }
+
+  async function ownFile(file) {
+    const panel = $("capturePanel");
+    if (!file) return;
+    const name = file.name;
+    const isText = /\.(txt|md|markdown)$/i.test(name);
+    let text = null;
+    if (isText) {
+      try { text = await file.text(); } catch (e) { text = ""; }
+    }
+    $("captureFile").textContent = name;
+    $("captureAttach").hidden = isText;
+    $("emailBtn").href = mailtoFor(name, isText ? text : null);
+    $("copyEmailStatus").textContent = "";
+    $("ownNotice").hidden = true;
+    panel.hidden = false;
+  }
+  $("captureClose").addEventListener("click", () => {
+    $("capturePanel").hidden = true;
+    $("browseBtn").focus();
+  });
+  $("capturePanel").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { $("capturePanel").hidden = true; $("browseBtn").focus(); }
+  });
+  $("copyEmailBtn").addEventListener("click", async () => {
+    const st = $("copyEmailStatus");
+    try {
+      await navigator.clipboard.writeText(CAPTURE_EMAIL);
+      st.textContent = "Copied";
+    } catch (e) {
+      st.textContent = CAPTURE_EMAIL;
+    }
+  });
   $("browseBtn").addEventListener("click", () => $("fileInput").click());
-  $("fileInput").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) ownFile(f.name); e.target.value = ""; });
+  $("fileInput").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) ownFile(f); e.target.value = ""; });
   const drop = $("drop");
   ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; ownFile(f ? f.name : ""); });
+  drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) ownFile(f); });
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => e.preventDefault());
 

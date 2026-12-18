@@ -18,6 +18,17 @@
       <input type="file" id="fileInput" accept=".txt,.md,.markdown,.pdf,.docx" class="sr-only" tabindex="-1">
     </div>
     <p class="notice" id="ownNotice" role="status" hidden></p>
+    <section class="capture" id="capturePanel" aria-labelledby="captureFile" hidden>
+      <button type="button" class="capture-close" id="captureClose" aria-label="Close">Close</button>
+      <p class="capture-file" id="captureFile"></p>
+      <p class="capture-text" id="captureText">Live generation is in early access. Send us this job description and we will email back a draft handbook.</p>
+      <p class="capture-attach" id="captureAttach" hidden>Please attach this file to the email before sending it.</p>
+      <div class="capture-actions">
+        <a class="btn btn-primary btn-sm" id="emailBtn" href="#">Email job description</a>
+        <button type="button" class="btn btn-sm" id="copyEmailBtn">Copy email</button>
+        <span class="copy-status" id="copyEmailStatus" role="status"></span>
+      </div>
+    </section>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sample job postings" id="samples">

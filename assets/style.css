@@ -190,3 +190,17 @@ ul.plain .why-body { margin-top: 2px; }
 .more-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .more-line .more { flex: 1; min-width: 0; }
 .reset-btn { margin-top: 22px; margin-right: -6px; }
+
+/* interest capture panel */
+.capture { position: relative; max-width: 520px; margin: 18px auto 0; padding: 16px 44px 16px 18px; border: 1px solid var(--line); border-radius: var(--r); text-align: left; }
+.capture-close { position: absolute; top: 8px; right: 8px; cursor: pointer; font: 500 13px/1 var(--sans); color: var(--muted); background: none; border: 0; padding: 6px 8px; border-radius: 4px; }
+.capture-close:hover { color: var(--text); background: var(--hover-bg); }
+.capture-file { margin: 0 0 4px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.capture-text, .capture-attach { margin: 0; font-size: 14.5px; color: var(--muted); }
+.capture-attach { margin-top: 4px; color: var(--text); }
+.capture-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+@media (max-width: 600px) {
+  .capture { padding: 16px 16px 16px; }
+  .capture-close { top: 6px; right: 6px; }
+  .capture-file { padding-right: 52px; }
+}
